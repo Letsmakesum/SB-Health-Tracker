@@ -283,6 +283,18 @@
   }
   .strength-fields{grid-column:1/-1;}
   .set-row{display:grid;grid-template-columns:auto 1fr 1fr auto;gap:6px;align-items:center;margin-bottom:6px;}
+  .set-row-uni{grid-template-columns:auto 1fr 1fr 1fr auto;}
+  .uni-chk{display:flex;align-items:center;gap:8px;font-size:.78rem;color:var(--sub);margin:4px 0 8px;}
+  .uni-chk input{width:auto;}
+  #wpSessionCard textarea{width:100%;background:var(--card2);border:1px solid #2c3968;border-radius:10px;padding:9px 10px;color:var(--text);font-size:16px;box-sizing:border-box;font-family:inherit;margin-top:4px;resize:vertical;}
+  .wpnote{width:100%;box-sizing:border-box;margin-top:6px;}
+  .supp-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #26305a;}
+  .supp-main{flex:1;min-width:0;font-size:.9rem;}
+  .supp-main span{color:var(--sub);font-size:.8rem;margin-left:4px;}
+  .supp-time{width:150px;padding-right:4px;flex:none;background:var(--card2);border:1px solid #2c3968;border-radius:10px;padding:7px 8px;color:var(--text);font-size:16px;box-sizing:border-box;}
+  .supp-row2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  .supp-manage{margin-top:10px;font-size:.82rem;color:var(--sub);}
+  .supp-manage summary{cursor:pointer;padding:4px 0;}
   .set-row .set-num{font-size:.72rem;color:var(--sub);white-space:nowrap;}
   .set-row input{
     background:var(--card2);border:1px solid #2c3968;border-radius:8px;
@@ -736,6 +748,22 @@
       <div id="logList"></div>
     </div>
 
+    <div class="card" data-mode="nutrition" id="suppCard">
+      <h3><span id="suppTitle">💊 Supplements</span></h3>
+      <div id="suppList"></div>
+      <div id="suppChips"></div>
+      <form onsubmit="return addSupp(event)" style="margin-top:12px;">
+        <div class="field"><label for="spName">Supplement</label><input id="spName" placeholder="e.g. Creatine, Vitamin D" required></div>
+        <div class="supp-row2">
+          <div class="field"><label for="spDose">Dose</label><input id="spDose" placeholder="e.g. 5 g"></div>
+          <div class="field"><label for="spTime">Time taken</label><input type="time" id="spTime"></div>
+        </div>
+        <label class="uni-chk"><input type="checkbox" id="spSave"> Save to my list (one-tap logging next time)</label>
+        <button type="submit" class="save-modal">Log supplement</button>
+      </form>
+      <details class="supp-manage"><summary>My supplement list</summary><div id="suppManage"></div></details>
+    </div>
+
     <div class="card" data-mode="fitness" id="fitSumCard">
       <h3><span id="fitSumTitle">🏋️ Today's training</span></h3>
       <div class="fit-sum">
@@ -768,10 +796,11 @@
           <option>Other</option>
         </select>
         <div class="strength-fields" id="strengthFields" style="display:none;">
+          <label class="uni-chk"><input type="checkbox" id="wUni" onchange="toggleSetUni('setRows',this.checked)"> One side at a time (enter left &amp; right reps)</label>
           <div id="setRows"></div>
           <button type="button" class="add-ingredient-btn" onclick="addSetRow()">+ Add another set (up to 5)</button>
-          <input type="text" id="wNote" class="wnote-input" placeholder="Note (optional) — e.g. felt strong, used a spotter">
         </div>
+        <input type="text" id="wNote" class="full wnote-input" placeholder="Note (optional) — e.g. felt strong, used a spotter">
         <input id="wDuration" type="number" min="0" placeholder="Duration (min)">
         <input id="wCals" type="number" min="0" step="any" inputmode="decimal" placeholder="Calories burned">
         <button type="button" class="add-ingredient-btn" style="grid-column:1/-1;" onclick="estimateCaloriesBurned()">⚡ Estimate calories burned</button>
@@ -1263,10 +1292,12 @@
       </select>
     </div>
     <div class="strength-fields" id="editStrengthFields" style="display:none;">
+      <label class="uni-chk"><input type="checkbox" id="editWUni" onchange="toggleSetUni('editSetRows',this.checked)"> One side at a time (enter left &amp; right reps)</label>
       <div id="editSetRows"></div>
       <button type="button" class="add-ingredient-btn" onclick="addSetRow('editSetRows')">+ Add another set (up to 5)</button>
-      <input type="text" id="editWNote" class="wnote-input" placeholder="Note (optional) — e.g. felt strong, used a spotter">
     </div>
+    <div class="field"><label for="editWNote">Notes</label>
+      <input type="text" id="editWNote" placeholder="Optional — e.g. felt strong, used a spotter"></div>
     <div class="row2b">
       <div class="field"><label>Duration (min)</label><input type="number" id="editWDuration" min="0"></div>
       <div class="field"><label>Calories burned</label><input type="number" id="editWCals" min="0" step="any" inputmode="decimal"></div>
@@ -1968,6 +1999,8 @@ function defaultData(){
       targetDate: addMonths(start, 6)
     },
     weightLogs: {}, // date -> weight(lbs)
+    suppLogs: {}, // date -> [{id,name,dose,time}]
+    mySupps: [], // saved supplements [{id,name,dose,time}]
     goToWorkouts: [
       {id:'w1', name:'30-min Run', type:'Cardio', duration:30, cals:300},
       {id:'w2', name:'Bench Press', type:'Strength', duration:0, cals:0, note:'', setsList:[{weight:135,reps:8},{weight:135,reps:8},{weight:135,reps:8}]},
@@ -2042,7 +2075,9 @@ function loadDataRaw(){
       groceryChecked: parsed.groceryChecked || {},
       customIngredients: Array.isArray(parsed.customIngredients) ? parsed.customIngredients : [],
       pantry: (parsed.pantry && typeof parsed.pantry==='object' && !Array.isArray(parsed.pantry)) ? parsed.pantry : {},
-      hiddenIngredients: (parsed.hiddenIngredients && typeof parsed.hiddenIngredients==='object' && !Array.isArray(parsed.hiddenIngredients)) ? parsed.hiddenIngredients : {}
+      hiddenIngredients: (parsed.hiddenIngredients && typeof parsed.hiddenIngredients==='object' && !Array.isArray(parsed.hiddenIngredients)) ? parsed.hiddenIngredients : {},
+      suppLogs: (parsed.suppLogs && typeof parsed.suppLogs==='object' && !Array.isArray(parsed.suppLogs)) ? parsed.suppLogs : {},
+      mySupps: Array.isArray(parsed.mySupps) ? parsed.mySupps : []
     });
   }catch(e){
     // Don't silently overwrite unreadable data: keep a copy and stop auto-saving over it
@@ -2303,7 +2338,7 @@ function wpChips(k){
   return '<div class="wp-chips">'+WP_CARDIO_PICKS.map(n=>'<button type="button" class="wp-chip" onclick="wpSetCardio(\''+k+'\',\''+n+'\')">'+n+'</button>').join('')+'</div>';
 }
 function wpSetCardio(k, name){ const el = document.getElementById('wpcn_'+k); if(el) el.value = name; }
-function wpCardioHtml(k, name, meta, notes, hint, min, done, extra){
+function wpCardioHtml(k, name, meta, notes, hint, min, done, extra, note){
   return '<div class="wpex'+(extra?' wpxblk':'')+'" data-k="'+k+'">'+
     '<input class="wp-cname" id="wpcn_'+k+'" value="'+wpq(name)+'" aria-label="Cardio">'+
     (meta?'<div class="wp-meta" style="margin:4px 0 0;">Plan: '+escapeHtml(meta)+'</div>':'')+
@@ -2312,11 +2347,12 @@ function wpCardioHtml(k, name, meta, notes, hint, min, done, extra){
     '<div class="wp-picklabel">Pick your own:</div>'+wpChips(k)+
     '<div class="wprow"><input id="wpc_'+k+'" type="number" inputmode="numeric" min="0" placeholder="minutes" value="'+(min?min:'')+'">'+
     '<label class="wp-chk"><input type="checkbox" id="wpcd_'+k+'"'+(done?' checked':'')+'> Done</label>'+
-    (extra?'<button type="button" class="del-btn" title="Remove" onclick="this.closest(\'.wpxblk\').remove()">✕</button>':'')+'</div></div>';
+    (extra?'<button type="button" class="del-btn" title="Remove" onclick="this.closest(\'.wpxblk\').remove()">✕</button>':'')+'</div>'+
+    '<input class="wpnote" id="wpcnt_'+k+'" placeholder="Note (optional)" aria-label="Cardio note" value="'+wpq(note||'')+'"></div>';
 }
 function wpCardioBlock(ex, i, sv, week){
   const h = /run\/walk/i.test(ex.name) ? wpRunHint(week) : null;
-  return wpCardioHtml(String(i), sv ? sv.name : ex.name, (ex.dur||'')+(ex.reps?' · '+ex.reps:''), ex.notes, h, sv&&sv.min, !!sv, false);
+  return wpCardioHtml(String(i), sv ? sv.name : ex.name, (ex.dur||'')+(ex.reps?' · '+ex.reps:''), ex.notes, h, sv&&sv.min, !!sv, false, sv&&sv.note);
 }
 function wpAddExtra(){
   const box = document.getElementById('wpExtra'); if(!box) return;
@@ -2404,7 +2440,8 @@ function wpExBlock(ex, i, saved, date, week, swapName){
     '</div>'+
     (uni?'<div class="wp-uni-head"><span></span><span>weight</span><span></span><span>L reps</span><span>R reps</span><span></span></div>':'')+
     '<div id="wpx_'+i+'">'+rows+'</div>'+
-    '<button type="button" class="wp-link" onclick="wpAddSet('+i+')">+ add set</button></div>';
+    '<button type="button" class="wp-link" onclick="wpAddSet('+i+')">+ add set</button>'+
+    '<input class="wpnote" id="wpn_'+i+'" placeholder="Note on this exercise (optional)" aria-label="Exercise note" value="'+wpq(useSv&&sv.note?sv.note:'')+'"></div>';
 }
 function wpToggleUni(i){
   const blk = document.getElementById('wpb_'+i), box = document.getElementById('wpx_'+i); if(!blk || !box) return;
@@ -2433,9 +2470,11 @@ function wpSwapUse(i){
 function wpSwapApply(i, name){
   const ex = wplan().days[window._wpCurIdx].ex[i];
   const el = document.getElementById('wpb_'+i); if(!ex || !el) return;
+  const oldNote = (document.getElementById('wpn_'+i)||{}).value || '';
   const tmp = document.createElement('div');
   tmp.innerHTML = wpExBlock(ex, i, null, wpDateStr(), 1, name||null);
   el.replaceWith(tmp.firstChild);
+  const nn = document.getElementById('wpn_'+i); if(nn && oldNote) nn.value = oldNote;
 }
 function wpSwapNote(){
   const S = psess(), out = [];
@@ -2532,7 +2571,7 @@ function renderWpSession(){
   sec.cardio = '<div class="wp-sec" data-g="cardio"><div class="wp-grp"><span class="wp-num"></span> · Cardio</div>'+
     (cardioItems.length ? '' : '<div class="wp-exnote">Nothing planned today — add cardio if you want it.</div>')+
     cardioItems.map(o=>wpExBlock(o.e,o.i,saved,date,week)).join('')+
-    '<div id="wpExtra">'+extras.map((e,k)=>wpCardioHtml('x'+k+'_s', e.name, '', '', null, e.min, true, true)).join('')+'</div>'+
+    '<div id="wpExtra">'+extras.map((e,k)=>wpCardioHtml('x'+k+'_s', e.name, '', '', null, e.min, true, true, e.note)).join('')+'</div>'+
     '<button type="button" class="wp-link" onclick="wpAddExtra()">+ add another cardio</button></div>';
   [['lift','Lifting'],['abs','Abs']].forEach(([g,label])=>{
     const its = items.filter(o=>o.g===g);
@@ -2541,6 +2580,7 @@ function renderWpSession(){
   });
   const seq = day.cardioPos==='end' ? ['lift','abs','cardio'] : ['cardio','lift','abs'];
   h += '<div id="wpSecs">'+seq.map(g=>sec[g]).join('')+'</div>';
+  h += '<label class="wp-lbl" style="margin-top:12px;">Session notes (optional)<textarea id="wpSessNote" rows="3" placeholder="How it felt, energy, pain, machines used, what to change next time">'+escapeHtml(saved&&saved.note?saved.note:'')+'</textarea></label>';
   h += '<div class="wp-grid2" style="margin-top:12px;"><label>Lifting minutes (optional)<input type="number" id="wpDur" min="0" inputmode="numeric" value="'+(saved&&saved.dur?saved.dur:'')+'"></label>'+
     '<label>Calories burned (optional)<input type="number" id="wpCals" min="0" inputmode="numeric" value="'+(saved&&saved.cals?saved.cals:'')+'"></label></div>'+
     '<button type="button" onclick="saveWpSession()" style="margin-top:10px;">'+(saved?'💾 Update session':'💾 Save session')+'</button>';
@@ -2557,13 +2597,13 @@ function wpSyncLogs(date, sess){
     } else {
       (sess.ex||[]).forEach(e=>{
         if(e.kind==='cardio'){
-          mine.push({id:uid('we'),name:e.name,type:'Cardio',duration:e.min||0,cals:0,time:Date.now(),ps:true,_c:1});
+          mine.push({id:uid('we'),name:e.name,type:'Cardio',duration:e.min||0,cals:0,time:Date.now(),ps:true,_c:1,note:e.note||''});
         } else if(e.sets && e.sets.length){
-          mine.push({id:uid('we'),name:e.name,type:'Strength',duration:0,cals:0,setsList:e.sets.slice(0,5).map(s=>({weight:s.w,reps:wpEff(s)})),note:(e.uni ? 'One side at a time — '+e.sets.slice(0,5).map(s=>s.l+'L/'+s.r+'R').join(', ') : ''),time:Date.now(),ps:true});
+          mine.push({id:uid('we'),name:e.name,type:'Strength',duration:0,cals:0,setsList:e.sets.slice(0,5).map(s=>({weight:s.w,reps:wpEff(s)})),note:[e.uni ? 'One side at a time — '+e.sets.slice(0,5).map(s=>s.l+'L/'+s.r+'R').join(', ') : '', e.note||''].filter(Boolean).join(' · '),time:Date.now(),ps:true});
         }
       });
       const tgt = mine.find(x=>x.type==='Strength') || mine[0];
-      if(tgt){ if(tgt.type==='Strength') tgt.duration = sess.dur||0; else if(!tgt.duration) tgt.duration = sess.dur||0; tgt.cals = sess.cals||0; }
+      if(tgt){ if(tgt.type==='Strength') tgt.duration = sess.dur||0; else if(!tgt.duration) tgt.duration = sess.dur||0; tgt.cals = sess.cals||0; if(sess.note) tgt.note = (tgt.note ? tgt.note+' · ' : '')+'Session notes: '+sess.note; }
     }
     mine.forEach(x=>{ delete x._c; L.push(x); });
   }
@@ -2588,7 +2628,7 @@ function saveWpSession(){
       const mn = Number((document.getElementById('wpc_'+i)||{}).value)||0;
       const dn = !!(document.getElementById('wpcd_'+i)||{}).checked;
       const nm = ((document.getElementById('wpcn_'+i)||{}).value||'').trim() || e.name;
-      if(mn>0 || dn) ex.push({id:e.id, name:nm, kind:'cardio', min:mn, sets:[], done:true});
+      if(mn>0 || dn) ex.push({id:e.id, name:nm, kind:'cardio', min:mn, sets:[], done:true, note:((document.getElementById('wpcnt_'+i)||{}).value||'').trim()});
       return;
     }
     const blk = document.getElementById('wpb_'+i);
@@ -2602,7 +2642,7 @@ function saveWpSession(){
       sets.push(uni ? {w:Number(w)||0, l:Number(lf)||0, r:Number(rp)||0, uni:true} : {w:Number(w)||0, r:Number(rp)||0});
     });
     if(sets.length){
-      const item = {id:e.id, name:sw||e.name, kind:e.kind, sets};
+      const item = {id:e.id, name:sw||e.name, kind:e.kind, sets, note:((document.getElementById('wpn_'+i)||{}).value||'').trim()};
       if(sw) item.swapFor = e.name;
       if(uni) item.uni = true;
       ex.push(item);
@@ -2613,11 +2653,11 @@ function saveWpSession(){
     const mn = Number((document.getElementById('wpc_'+k)||{}).value)||0;
     const dn = !!(document.getElementById('wpcd_'+k)||{}).checked;
     const nm = ((document.getElementById('wpcn_'+k)||{}).value||'').trim() || 'Cardio';
-    if(mn>0 || dn) ex.push({id:uid('xc'), name:nm, kind:'cardio', min:mn, sets:[], done:true, extra:true});
+    if(mn>0 || dn) ex.push({id:uid('xc'), name:nm, kind:'cardio', min:mn, sets:[], done:true, extra:true, note:((document.getElementById('wpcnt_'+k)||{}).value||'').trim()});
   });
   if(!ex.length){ showToast('Enter at least one set (or mark cardio done) first'); return; }
   const anyLift = ex.some(e=>e.kind!=='cardio');
-  const sess = {day:idx, dayName:day.name, rest:(day.rest || !anyLift), done:true, ex, dur, cals, savedAt:Date.now()};
+  const sess = {day:idx, dayName:day.name, rest:(day.rest || !anyLift), done:true, ex, dur, cals, note:((document.getElementById('wpSessNote')||{}).value||'').trim(), savedAt:Date.now()};
   psess()[date] = sess;
   wpSyncLogs(date, sess);
   window._wpDay = null;
@@ -2767,6 +2807,7 @@ function wpReadEdit(f){
   }
   if(f.ex.kind==='cardio') f.ex.grp = 'cardio'; else { const gg = g('wpe_grp'); f.ex.grp = gg || f.ex.grp || wpGuessGrp(f.ex.name); if(f.ex.grp==='cardio') f.ex.grp = wpGuessGrp(f.ex.name); }
   f.ex.notes = (g('wpe_notes')||'').trim();
+  { const u = document.getElementById('wpe_uni'); if(u && f.ex.kind!=='cardio') f.ex.uni = u.checked; }
 }
 function wpSetKind(id, kind){
   const f = wpFindEx(id); if(!f) return;
@@ -2822,6 +2863,7 @@ function renderWpEdit(){
             '<label>Reps<input id="wpe_reps" value="'+wpq(e.reps||'')+'"></label>'+
             '<label>Start (lb)<input id="wpe_start" value="'+wpq(e.start||'')+'"></label></div>')+
           '<label>Notes<input id="wpe_notes" value="'+wpq(e.notes||'')+'"></label>'+
+          (cardio ? '' : '<label class="wp-chk"><input type="checkbox" id="wpe_uni"'+(e.uni?' checked':'')+'> One side at a time (leg curl, single-arm row, …)</label>')+
           '<div class="wp-btns"><button type="button" onclick="wpSaveEx(\''+e.id+'\')">Save</button>'+
           '<button type="button" class="suggest-btn" onclick="wpEditEx(\''+e.id+'\')">Cancel</button>'+
           '<button type="button" class="suggest-btn" onclick="wpDelEx(\''+e.id+'\')">Delete</button></div></div>';
@@ -3165,7 +3207,7 @@ function wpExportRows(weeks){
   const dates = Object.keys(S).filter(d=>d>=from && d<=t).sort();
   const sessions = dates.map(d=>{
     const s = S[d], n = p.startDate ? daysBetween(p.startDate,d) : null;
-    return {date:d, week:(n!=null && n>=0)?Math.floor(n/7)+1:null, day:s.dayName||(p.days[s.day]||{}).name||'', dur:s.dur||0, cals:s.cals||0, rest:!!s.rest, ex:s.ex||[]};
+    return {date:d, week:(n!=null && n>=0)?Math.floor(n/7)+1:null, day:s.dayName||(p.days[s.day]||{}).name||'', dur:s.dur||0, cals:s.cals||0, rest:!!s.rest, note:s.note||'', ex:s.ex||[]};
   });
   const extra = [];
   Object.keys(data.workoutLogs||{}).filter(d=>d>=from && d<=t).sort().forEach(d=>(data.workoutLogs[d]||[]).forEach(w=>{ if(!w.ps) extra.push(Object.assign({date:d},w)); }));
@@ -3231,17 +3273,18 @@ function wpExportMarkdown(weeks, incW, incN){
   if(!R.sessions.length) L.push('No plan sessions logged in this range.');
   R.sessions.forEach(s=>{
     L.push('### '+s.date+(s.week?' (Week '+s.week+', ':' (')+s.day+')'+(s.dur?' — '+s.dur+' min lifting':'')+(s.cals?', '+s.cals+' cal burned':''));
+    if(s.note) L.push('- Session notes: '+s.note);
     s.ex.forEach(e=>{
-      if(e.kind==='cardio') L.push('- Cardio — '+e.name+': '+(e.min?e.min+' min':'done')+(e.extra?' (extra)':''));
-      else if(e.sets && e.sets.length) L.push('- '+e.name+(e.swapFor?' (swapped in for '+e.swapFor+')':'')+': '+e.sets.map(x=>fmtSet(x,unitMap[exKey(e.name)]||' reps')).join(', '));
+      if(e.kind==='cardio') L.push('- Cardio — '+e.name+': '+(e.min?e.min+' min':'done')+(e.extra?' (extra)':'')+(e.note?' — note: '+e.note:''));
+      else if(e.sets && e.sets.length) L.push('- '+e.name+(e.swapFor?' (swapped in for '+e.swapFor+')':'')+': '+e.sets.map(x=>fmtSet(x,unitMap[exKey(e.name)]||' reps')).join(', ')+(e.uni?' [one side at a time]':'')+(e.note?' — note: '+e.note:''));
     });
   });
   L.push('');
   if(R.extra.length){
     L.push('## Other workouts (outside the plan)');
     R.extra.forEach(w=>{
-      const sets = w.type==='Strength' ? getSetsList(w).map(s=>s.weight+'×'+s.reps).join(', ') : '';
-      L.push('- '+w.date+': '+w.name+' ('+w.type+')'+(w.duration?', '+w.duration+' min':'')+(w.cals?', '+w.cals+' cal':'')+(sets?' — '+sets:''));
+      const sets = w.type==='Strength' ? getSetsList(w).map(s=>fmtLogSet(s)).join(', ') : '';
+      L.push('- '+w.date+': '+w.name+' ('+w.type+')'+(w.duration?', '+w.duration+' min':'')+(w.cals?', '+w.cals+' cal':'')+(sets?' — '+sets:'')+(w.note?' — note: '+w.note:''));
     });
     L.push('');
   }
@@ -3265,18 +3308,26 @@ function wpExportMarkdown(weeks, incW, incN){
 function wpCsvCell(v){ v = String(v==null?'':v); return /[",\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; }
 function wpExportCsv(weeks){
   const R = wpExportRows(weeks);
-  const rows = [['date','week','plan_day','category','exercise','swapped_for','set','weight_lb','reps_or_seconds','minutes','side']];
-  R.sessions.forEach(s=>s.ex.forEach(e=>{
-    if(e.kind==='cardio') rows.push([s.date,s.week||'',s.day,'cardio',e.name,'','','','',e.min||'','']);
-    else (e.sets||[]).forEach((x,j)=>{
-      const base = [s.date,s.week||'',s.day,wpGrp({kind:e.kind,name:e.name}),e.name,e.swapFor||'',j+1,x.w||0];
-      if(x.uni){ rows.push(base.concat([x.l,'','L'])); rows.push(base.concat([x.r,'','R'])); }
-      else rows.push(base.concat([x.r,'','']));
+  const rows = [['date','week','plan_day','category','exercise','swapped_for','set','weight_lb','reps_or_seconds','minutes','side','notes']];
+  R.sessions.forEach(s=>{
+    if(s.note) rows.push([s.date,s.week||'',s.day,'session_note','','','','','','','',s.note]);
+    s.ex.forEach(e=>{
+      if(e.kind==='cardio') rows.push([s.date,s.week||'',s.day,'cardio',e.name,'','','','',e.min||'','',e.note||'']);
+      else (e.sets||[]).forEach((x,j)=>{
+        const base = [s.date,s.week||'',s.day,wpGrp({kind:e.kind,name:e.name}),e.name,e.swapFor||'',j+1,x.w||0];
+        const nt = j===0 ? (e.note||'') : '';
+        if(x.uni){ rows.push(base.concat([x.l,'','L',nt])); rows.push(base.concat([x.r,'','R',''])); }
+        else rows.push(base.concat([x.r,'','',nt]));
+      });
     });
-  }));
+  });
   R.extra.forEach(w=>{
-    if(w.type==='Strength') getSetsList(w).forEach((x,j)=>rows.push([w.date,'','(extra)','strength',w.name,'',j+1,x.weight,x.reps,'','']));
-    else rows.push([w.date,'','(extra)',w.type.toLowerCase(),w.name,'','','','',w.duration||'','']);
+    if(w.type==='Strength') getSetsList(w).forEach((x,j)=>{
+      const nt = j===0 ? (w.note||'') : '';
+      if(x.uni){ rows.push([w.date,'','(extra)','strength',w.name,'',j+1,x.weight,x.l,'','L',nt]); rows.push([w.date,'','(extra)','strength',w.name,'',j+1,x.weight,x.r,'','R','']); }
+      else rows.push([w.date,'','(extra)','strength',w.name,'',j+1,x.weight,x.reps,'','',nt]);
+    });
+    else rows.push([w.date,'','(extra)',w.type.toLowerCase(),w.name,'','','','',w.duration||'','',w.note||'']);
   });
   return rows.map(r=>r.map(wpCsvCell).join(',')).join('\n');
 }
@@ -3302,6 +3353,90 @@ function wpExportCopy(){
   const fallback = ()=>{ const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); showToast('Copied — paste it into Claude ✓'); }catch(e){ showToast('Could not copy — use Download'); } document.body.removeChild(ta); };
   if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(()=>showToast('Copied — paste it into Claude ✓'), fallback);
   else fallback();
+}
+
+/* ---------- Supplements ---------- */
+function nowHM(){ const d = new Date(); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
+function fmtHM(t){
+  if(!t) return 'no time';
+  const p = String(t).split(':'), h = Number(p[0])||0, m = Number(p[1])||0;
+  return ((h%12)||12)+':'+String(m).padStart(2,'0')+' '+(h>=12?'PM':'AM');
+}
+function suppsFor(date){ return (data.suppLogs && data.suppLogs[date]) || []; }
+function suppText(date){
+  return suppsFor(date).slice().sort((a,b)=>(a.time||'99:99').localeCompare(b.time||'99:99'))
+    .map(x=>x.name+(x.dose?' '+x.dose:'')+' ('+fmtHM(x.time)+')').join(', ');
+}
+function logSupp(name, dose, time){
+  name = String(name||'').trim(); if(!name) return null;
+  if(!data.suppLogs) data.suppLogs = {};
+  if(!data.suppLogs[currentDate]) data.suppLogs[currentDate] = [];
+  const item = {id:uid('sp'), name:name, dose:String(dose||'').trim(), time:time||''};
+  data.suppLogs[currentDate].push(item);
+  saveData(); renderSupps();
+  return item;
+}
+function addSupp(ev){
+  ev.preventDefault();
+  const name = document.getElementById('spName').value.trim();
+  if(!name) return false;
+  const dose = document.getElementById('spDose').value.trim();
+  let time = document.getElementById('spTime').value;
+  if(!time && isViewingToday()) time = nowHM();
+  logSupp(name, dose, time);
+  if(document.getElementById('spSave').checked){
+    if(!data.mySupps) data.mySupps = [];
+    if(!data.mySupps.some(x=>x.name.toLowerCase()===name.toLowerCase()))
+      data.mySupps.push({id:uid('ms'), name:name, dose:dose, time:time||''});
+    saveData();
+  }
+  ev.target.reset();
+  document.getElementById('spTime').value = '';
+  renderSupps();
+  showToast(name+' logged ✓');
+  return false;
+}
+function quickSupp(id){
+  const m = (data.mySupps||[]).find(x=>x.id===id); if(!m) return;
+  logSupp(m.name, m.dose, isViewingToday() ? nowHM() : (m.time||''));
+  showToast(m.name+' logged ✓');
+}
+function logStack(){
+  (data.mySupps||[]).forEach(m=> logSupp(m.name, m.dose, isViewingToday() ? nowHM() : (m.time||'')));
+  showToast('Supplements logged ✓');
+}
+function setSuppTime(id, v){
+  const x = suppsFor(currentDate).find(s=>s.id===id); if(!x) return;
+  x.time = v||''; saveData(); renderSupps();
+}
+function delSupp(id){
+  data.suppLogs[currentDate] = suppsFor(currentDate).filter(s=>s.id!==id);
+  if(!data.suppLogs[currentDate].length) delete data.suppLogs[currentDate];
+  saveData(); renderSupps();
+}
+function setMySuppTime(id, v){ const m = (data.mySupps||[]).find(x=>x.id===id); if(m){ m.time = v||''; saveData(); } }
+function removeMySupp(id){ data.mySupps = (data.mySupps||[]).filter(x=>x.id!==id); saveData(); renderSupps(); }
+function renderSupps(){
+  const list = document.getElementById('suppList'); if(!list) return;
+  const log = suppsFor(currentDate).slice().sort((a,b)=>(a.time||'99:99').localeCompare(b.time||'99:99'));
+  document.getElementById('suppTitle').textContent = '💊 Supplements'+(isViewingToday() ? '' : ' · '+fmtShort(currentDate));
+  list.innerHTML = log.length ? log.map(s=>
+    '<div class="supp-row"><div class="supp-main"><b>'+escapeHtml(s.name)+'</b>'+(s.dose?'<span>'+escapeHtml(s.dose)+'</span>':'')+'</div>'+
+    '<input type="time" class="supp-time" value="'+escapeHtml(s.time||'')+'" aria-label="Time taken" onchange="setSuppTime(\''+s.id+'\',this.value)">'+
+    '<button type="button" class="del-btn" title="Remove" onclick="delSupp(\''+s.id+'\')">✕</button></div>').join('')
+    : '<div class="empty">No supplements logged '+(isViewingToday()?'today':'this day')+' yet.</div>';
+  const my = data.mySupps || [];
+  const takenNames = log.map(s=>s.name.toLowerCase());
+  const chips = document.getElementById('suppChips');
+  chips.innerHTML = my.length ? '<div class="quickgrid">'+my.map(m=>
+    '<button type="button" class="quick-btn" onclick="quickSupp(\''+m.id+'\')"><b>'+(takenNames.indexOf(m.name.toLowerCase())>=0?'✓ ':'')+escapeHtml(m.name)+'</b><span>'+escapeHtml(m.dose||'tap to log')+(m.time?' · usual '+fmtHM(m.time):'')+'</span></button>').join('')+'</div>'+
+    (my.length>1 ? '<button type="button" class="suggest-btn" style="margin-top:8px;" onclick="logStack()">✓ Log my whole list</button>' : '') : '';
+  const mg = document.getElementById('suppManage');
+  mg.innerHTML = my.length ? my.map(m=>
+    '<div class="supp-row"><div class="supp-main"><b>'+escapeHtml(m.name)+'</b>'+(m.dose?'<span>'+escapeHtml(m.dose)+'</span>':'')+'</div>'+
+    '<input type="time" class="supp-time" value="'+escapeHtml(m.time||'')+'" aria-label="Usual time" onchange="setMySuppTime(\''+m.id+'\',this.value)">'+
+    '<button type="button" class="del-btn" title="Remove from my list" onclick="removeMySupp(\''+m.id+'\')">✕</button></div>').join('')
+    : '<div class="empty">Nothing saved yet — check "Save to my list" when you log one.</div>';
 }
 
 /* ---------- Nutrition export (for Claude review) ---------- */
@@ -3343,6 +3478,11 @@ function nxMarkdown(n){
   const kcalP = avg('p')*4, kcalC = avg('c')*4, kcalF = avg('f')*9, tot = kcalP+kcalC+kcalF;
   if(tot) L.push('- Average macro split by calories: protein '+Math.round(kcalP/tot*100)+'% / carbs '+Math.round(kcalC/tot*100)+'% / fat '+Math.round(kcalF/tot*100)+'%');
   L.push('');
+  const spDays = days.filter(x=>suppsFor(x.d).length);
+  if((data.mySupps||[]).length || spDays.length){
+    L.push('- Supplements: logged on '+spDays.length+' of '+n+' days'+((data.mySupps||[]).length ? ' · my list: '+data.mySupps.map(m=>m.name+(m.dose?' '+m.dose:'')+(m.time?' (usually '+fmtHM(m.time)+')':'')).join(', ') : ''));
+  }
+  L.push('');
   L.push('## Daily totals');
   L.push('| Date | Cal | vs goal | Protein | Carbs | Fat | Fiber |'+(tk.na?' Sodium |':'')+(tk.su?' Sugar |':'')+(tk.ch?' Chol |':'')+' Burned |');
   L.push('|---|---|---|---|---|---|---|'+(tk.na?'---|':'')+(tk.su?'---|':'')+(tk.ch?'---|':'')+'---|');
@@ -3356,13 +3496,14 @@ function nxMarkdown(n){
   ['Breakfast','Lunch','Dinner','Snack'];
   const order = {Breakfast:0,Lunch:1,Dinner:2,Snack:3};
   days.forEach(x=>{
-    if(!x.log.length) return;
+    if(!x.log.length && !suppsFor(x.d).length) return;
     L.push('### '+x.d+' — '+x.cals+' cal');
     x.log.slice().sort((a,b)=>(order[a.meal]-order[b.meal])||((a.time||0)-(b.time||0))).forEach(e=>{
       const ing = nxIngText(e);
       L.push('- **'+(e.meal||'Meal')+'** — '+e.name+': '+r0(Number(e.cals)||0)+' cal, P '+r1(Number(e.p)||0)+' / C '+r1(Number(e.c)||0)+' / F '+r1(Number(e.f)||0)+' / fiber '+r1(Number(e.fi)||0)+
         (tk.na?' / Na '+r0(Number(e.na)||0):'')+(tk.su?' / sugar '+r1(Number(e.su)||0):'')+(tk.ch?' / chol '+r0(Number(e.ch)||0):'')+(ing?' (ingredients: '+ing+')':''));
     });
+    if(suppsFor(x.d).length) L.push('- **Supplements** — '+suppText(x.d));
     if(x.workouts.length) L.push('- Workouts: '+x.workouts.map(w=>w.name+' ('+w.type+(w.cals?', '+w.cals+' cal burned':'')+')').join('; '));
     L.push('');
   });
@@ -3370,8 +3511,11 @@ function nxMarkdown(n){
 }
 function nxCsv(n){
   const dates = lastNDates(n);
-  const rows = [['date','meal','item','calories','protein_g','carbs_g','fat_g','fiber_g','sodium_mg','sugar_g','cholesterol_mg','ingredients']];
-  dates.forEach(d=>(data.logs[d]||[]).forEach(e=>rows.push([d,e.meal||'',e.name,Number(e.cals)||0,Number(e.p)||0,Number(e.c)||0,Number(e.f)||0,Number(e.fi)||0,Number(e.na)||0,Number(e.su)||0,Number(e.ch)||0,nxIngText(e)])));
+  const rows = [['date','meal','item','calories','protein_g','carbs_g','fat_g','fiber_g','sodium_mg','sugar_g','cholesterol_mg','ingredients','time_taken']];
+  dates.forEach(d=>{
+    (data.logs[d]||[]).forEach(e=>rows.push([d,e.meal||'',e.name,Number(e.cals)||0,Number(e.p)||0,Number(e.c)||0,Number(e.f)||0,Number(e.fi)||0,Number(e.na)||0,Number(e.su)||0,Number(e.ch)||0,nxIngText(e),'']));
+    suppsFor(d).slice().sort((a,b)=>(a.time||'99:99').localeCompare(b.time||'99:99')).forEach(x=>rows.push([d,'Supplement',x.name,'','','','','','','','',x.dose||'',x.time||'']));
+  });
   const mg = macroGoals();
   rows.push([]);
   rows.push(['GOALS','','daily','calorie goal '+data.goal,'protein '+mg.p,'carbs '+mg.c,'fat '+mg.f,'fiber '+(Number(data.fiberGoal)||0)]);
@@ -3612,6 +3756,7 @@ function macroGoals(){
 function renderToday(){
   document.getElementById('dateLabel').textContent = dateLabel(currentDate)+(currentDate!==todayStr() ? ' (past day)' : '');
   updateDayBar();
+  renderSupps();
   const log = getTodayLog();
   const totals = log.reduce((acc,e)=>{
     acc.cals += Number(e.cals)||0;
@@ -4197,25 +4342,35 @@ function toggleStrengthFieldsFor(typeSelectId, fieldsId, setRowsId){
 function toggleStrengthFields(){ toggleStrengthFieldsFor('wType','strengthFields','setRows'); }
 function toggleEditStrengthFields(){ toggleStrengthFieldsFor('editWType','editStrengthFields','editSetRows'); }
 
-function addSetRow(containerId, prefillWeight, prefillReps){
+function addSetRow(containerId, prefillWeight, prefillReps, prefillLeft){
   containerId = containerId || 'setRows';
   const container = document.getElementById(containerId);
+  const uni = container.dataset.uni==='1';
   const count = container.children.length;
   if(count >= MAX_SETS){ showToast('Max 5 sets per exercise'); return; }
   const row = document.createElement('div');
-  row.className = 'set-row';
+  row.className = 'set-row'+(uni ? ' set-row-uni' : '');
   row.innerHTML =
     '<span class="set-num">Set '+(count+1)+'</span>'+
     '<input type="number" min="0" step="any" inputmode="decimal" class="set-weight" placeholder="Weight (lb)">'+
-    '<input type="number" min="0" class="set-reps" placeholder="Reps">'+
+    (uni ? '<input type="number" min="0" inputmode="numeric" class="set-left" placeholder="L reps"><input type="number" min="0" inputmode="numeric" class="set-reps" placeholder="R reps">'
+         : '<input type="number" min="0" class="set-reps" placeholder="Reps">')+
     '<button type="button" class="ing-remove" onclick="removeSetRow(this)">✕</button>';
   container.appendChild(row);
   labelize(row);
   if(prefillWeight!==undefined){
     row.querySelector('.set-weight').value = prefillWeight;
     row.querySelector('.set-reps').value = prefillReps;
+    const l = row.querySelector('.set-left'); if(l && prefillLeft!==undefined) l.value = prefillLeft;
   }
   renumberSetRows(containerId);
+}
+function toggleSetUni(containerId, on){
+  const c = document.getElementById(containerId); if(!c) return;
+  const vals = [...c.querySelectorAll('.set-row')].map(r=>({w:r.querySelector('.set-weight').value, r:r.querySelector('.set-reps').value}));
+  c.dataset.uni = on ? '1' : '';
+  c.innerHTML = '';
+  (vals.length ? vals : [{w:'',r:''}]).forEach(v=> addSetRow(containerId, v.w, v.r, v.r));
 }
 
 function removeSetRow(btn){
@@ -4235,6 +4390,8 @@ function renumberSetRows(containerId){
 function resetSetRows(containerId){
   containerId = containerId || 'setRows';
   document.getElementById(containerId).innerHTML = '';
+  document.getElementById(containerId).dataset.uni = '';
+  const uc = document.getElementById(containerId==='setRows' ? 'wUni' : 'editWUni'); if(uc) uc.checked = false;
   addSetRow(containerId);
 }
 
@@ -4245,12 +4402,17 @@ function collectSets(containerId){
   rows.forEach(r=>{
     const weight = Number(r.querySelector('.set-weight').value)||0;
     const reps = Number(r.querySelector('.set-reps').value)||0;
-    if(weight>0 || reps>0) list.push({weight, reps});
+    const lEl = r.querySelector('.set-left');
+    if(lEl){
+      const l = Number(lEl.value)||0;
+      if(weight>0 || reps>0 || l>0) list.push({weight, reps:Math.min(l,reps), l, r:reps, uni:true});
+    } else if(weight>0 || reps>0) list.push({weight, reps});
   });
   return list;
 }
 
 /* Backward-compatible: old entries stored a single weight/reps/sets-count instead of setsList */
+function fmtLogSet(s,u){ return s.uni ? s.weight+(u||'')+'×'+s.l+'L/'+s.r+'R' : s.weight+(u||'')+'×'+s.reps; }
 function getSetsList(w){
   if(Array.isArray(w.setsList) && w.setsList.length) return w.setsList;
   if(w.weight!==undefined && w.reps!==undefined){
@@ -4334,7 +4496,7 @@ function renderQuickWorkoutGrid(){
     const btn = document.createElement('button');
     btn.className = 'quick-btn';
     const sub = w.type==='Strength'
-      ? getSetsList(w).map(s=> s.weight+'×'+s.reps).join(', ')
+      ? getSetsList(w).map(s=> fmtLogSet(s)).join(', ')
       : (w.type+' · '+w.duration+' min · '+w.cals+' cal');
     btn.innerHTML = '<b>'+escapeHtml(w.name)+'</b><span>'+sub+'</span>';
     btn.onclick = ()=> quickAddWorkout(w);
@@ -4350,10 +4512,8 @@ function renderQuickWorkoutGrid(){
 function quickAddWorkout(w){
   const log = getTodayWorkouts();
   const entry = {id:uid('we'), name:w.name, type:w.type, duration:Number(w.duration)||0, cals:Number(w.cals)||0, time:Date.now()};
-  if(w.type==='Strength'){
-    entry.setsList = getSetsList(w);
-    entry.note = w.note || '';
-  }
+  if(w.type==='Strength') entry.setsList = getSetsList(w);
+  entry.note = w.note || '';
   log.push(entry);
   saveData();
   renderWorkoutSection();
@@ -4370,12 +4530,12 @@ function addWorkout(ev){
 
   const entry = {id:uid('we'), name, type, duration, cals, time:Date.now()};
   const gotoEntry = {id:uid('gw'), name, type, duration, cals};
+  const note = document.getElementById('wNote').value.trim();
   if(type==='Strength'){
     const setsList = collectSets();
-    const note = document.getElementById('wNote').value.trim();
-    entry.setsList = setsList; entry.note = note;
-    gotoEntry.setsList = setsList; gotoEntry.note = note;
+    entry.setsList = setsList; gotoEntry.setsList = setsList;
   }
+  entry.note = note; gotoEntry.note = note;
 
   const log = getTodayWorkouts();
   log.push(entry);
@@ -4414,19 +4574,14 @@ function openWorkoutEdit(date, id){
   document.getElementById('editWDuration').value = entry.duration || '';
   document.getElementById('editWCals').value = entry.cals || '';
 
-  document.getElementById('editSetRows').innerHTML = '';
-  if(entry.type==='Strength'){
-    const sets = getSetsList(entry);
-    if(sets.length===0){
-      addSetRow('editSetRows');
-    } else {
-      sets.forEach(s=> addSetRow('editSetRows', s.weight, s.reps));
-    }
-    document.getElementById('editWNote').value = entry.note || '';
-  } else {
-    addSetRow('editSetRows');
-    document.getElementById('editWNote').value = '';
-  }
+  const esr = document.getElementById('editSetRows'); esr.innerHTML = '';
+  const eSets = entry.type==='Strength' ? getSetsList(entry) : [];
+  const eUni = eSets.some(x=>x.uni);
+  esr.dataset.uni = eUni ? '1' : '';
+  document.getElementById('editWUni').checked = eUni;
+  if(eSets.length===0) addSetRow('editSetRows');
+  else eSets.forEach(x=> addSetRow('editSetRows', x.weight, x.uni ? x.r : x.reps, x.uni ? x.l : undefined));
+  document.getElementById('editWNote').value = entry.note || '';
   toggleEditStrengthFields();
 
   document.getElementById('workoutEditModal').classList.add('open');
@@ -4462,12 +4617,12 @@ function saveWorkoutEdit(){
 
   if(entry.type==='Strength'){
     entry.setsList = collectSets('editSetRows');
-    entry.note = document.getElementById('editWNote').value.trim();
   } else {
     delete entry.setsList;
-    delete entry.note;
     delete entry.weight; delete entry.reps; delete entry.sets;
   }
+  const enote = document.getElementById('editWNote').value.trim();
+  if(enote) entry.note = enote; else delete entry.note;
 
   saveData();
   closeWorkoutEdit();
@@ -4501,11 +4656,11 @@ function renderWorkoutSection(){
     row.className = 'entry';
     let sub;
     if(w.type==='Strength'){
-      sub = getSetsList(w).map(s=> s.weight+'lb×'+s.reps).join(', ');
-      if(w.note) sub += '<br>"'+escapeHtml(w.note)+'"';
+      sub = getSetsList(w).map(s=> fmtLogSet(s,'lb')).join(', ');
     } else {
       sub = w.type+' · '+w.duration+' min';
     }
+    if(w.note) sub += '<br>"'+escapeHtml(w.note)+'"';
     row.innerHTML = '<div><div class="name">'+escapeHtml(w.name)+'</div>'+
       '<div class="macros">'+sub+'</div></div>'+
       '<div class="right"><span class="cals">'+w.cals+' cal</span>'+
@@ -4759,6 +4914,10 @@ function renderHistoryDetail(x, goal){
         box.appendChild(line);
       });
     });
+  }
+  if(suppsFor(x.d).length){
+    box.appendChild(histEl('div','hd-sec','Supplements'));
+    box.appendChild(histEl('div','hd-sub', suppText(x.d)));
   }
   if(x.workouts.length){
     box.appendChild(histEl('div','hd-sec','Workouts'));
@@ -5031,11 +5190,11 @@ function showCalendarDay(dstr){
   list.forEach(w=>{
     let sub;
     if(w.type==='Strength'){
-      sub = getSetsList(w).map(s=> s.weight+'lb×'+s.reps).join(', ');
-      if(w.note) sub += '<br>"'+escapeHtml(w.note)+'"';
+      sub = getSetsList(w).map(s=> fmtLogSet(s,'lb')).join(', ');
     } else {
       sub = w.type+' · '+w.duration+' min';
     }
+    if(w.note) sub += '<br>"'+escapeHtml(w.note)+'"';
     html += '<div class="entry"><div><div class="name">'+escapeHtml(w.name)+'</div><div class="macros">'+sub+'</div></div>'+
       '<div class="right"><span class="cals">'+w.cals+' cal</span>'+
       '<button class="del-btn" title="Edit" onclick="openWorkoutEdit(\''+dstr+'\',\''+w.id+'\')">✏️</button></div></div>';
