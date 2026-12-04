@@ -898,6 +898,7 @@
       <h3>⚖️ Log today's weight</h3>
       <form class="entry-form" onsubmit="return logWeight(event)">
         <input class="full" id="wInput" type="number" step="any" inputmode="decimal" min="50" placeholder="Weight (lbs)">
+        <input class="full" id="wDate" type="date" data-label="Date (log or replace any past day)">
         <button type="submit">Log weight</button>
       </form>
     </div>
@@ -2146,7 +2147,7 @@ let calendarViewDate = new Date();
 
 // Seed a starting weight log point so the trend chart has an origin
 if(Object.keys(data.weightLogs).length===0){
-  data.weightLogs[data.weightGoal.startDate] = data.weightGoal.startWeight;
+  if(!_hadStoredData) data.weightLogs[data.weightGoal.startDate] = data.weightGoal.startWeight;
   if(_hadStoredData) saveData(); // otherwise wait: the IndexedDB restore check below may recover real data first
 }
 
@@ -4958,11 +4959,25 @@ function logWeight(ev){
   ev.preventDefault();
   const val = Number(document.getElementById('wInput').value);
   if(!val || val<=0) return false;
-  data.weightLogs[todayStr()] = val;
+  const t = todayStr();
+  let d = (document.getElementById('wDate')||{}).value || t;
+  if(d>t) d = t;
+  data.weightLogs[d] = val;
+  window._wtSel = d;
   saveData();
   renderProgress();
-  showToast('Weight logged ✓');
+  showToast('Weight logged for '+(d===t ? 'today' : fmtShort(d))+' ✓');
   return false;
+}
+function deleteWeight(d){
+  if(!data.weightLogs[d]) return;
+  if(!window.confirm('Delete the '+data.weightLogs[d]+' lb weigh-in from '+fmtShort(d)+'?')) return;
+  delete data.weightLogs[d];
+  window._wtSel = null;
+  const wi = document.getElementById('wInput'); if(wi) wi.value = '';
+  saveData();
+  renderProgress();
+  showToast('Weigh-in deleted');
 }
 
 function renderProgress(){
@@ -4998,6 +5013,7 @@ function renderProgress(){
 
   const wInput = document.getElementById('wInput');
   if(!wInput.value) wInput.value = cur;
+  const wd = document.getElementById('wDate'); if(wd){ wd.max = todayStr(); if(!wd.value) wd.value = todayStr(); }
 
   renderWeightChart();
   renderCalorieBalance();
@@ -5102,13 +5118,16 @@ function renderWeightChart(){
     const ch = last-first, avg = vals.slice(0,pts.length).reduce(function(a,b){return a+b;},0)/pts.length;
     const chTxt = pts.length>1 ? ((ch>0?'+':'')+ch.toFixed(1)+' lbs') : '–';
     const chColor = pts.length>1 ? (ch<=0 ? 'var(--good)' : 'var(--coral)') : 'var(--sub)';
-    info = '<div style="font-size:.85rem;margin:6px 0 2px;"><b>'+fmtShort(sel)+'</b> — '+data.weightLogs[sel]+' lbs <span style="color:var(--sub);font-size:.7rem;">(tap a dot to see another day)</span></div>'+
+    info = '<div style="font-size:.85rem;margin:6px 0 2px;"><b>'+fmtShort(sel)+'</b> — '+data.weightLogs[sel]+' lbs <span style="color:var(--sub);font-size:.7rem;">(tap a dot to see another day)</span> <button type="button" class="del-btn" title="Delete this weigh-in" onclick="deleteWeight(\''+sel+'\')">🗑️</button></div>'+
       '<div class="ring-stats" style="margin-top:6px;">'+
       '<div class="row"><span>Weigh-ins</span><b>'+pts.length+'</b></div>'+
       '<div class="row"><span>First → latest</span><b>'+first+' → '+last+' lbs</b></div>'+
       '<div class="row"><span>Change</span><b style="color:'+chColor+'">'+chTxt+'</b></div>'+
       '<div class="row"><span>Average</span><b>'+avg.toFixed(1)+' lbs</b></div>'+
-      '</div>';
+      '</div>'+
+      '<details style="margin-top:8px;font-size:.82rem;color:var(--sub);"><summary style="cursor:pointer;">All weigh-ins in this view</summary>'+
+      pts.slice().reverse().map(function(d){ return '<div class="supp-row"><div class="supp-main"><b>'+fmtShort(d)+'</b><span>'+data.weightLogs[d]+' lbs</span></div><button type="button" class="del-btn" title="Delete" onclick="deleteWeight(\''+d+'\')">✕</button></div>'; }).join('')+
+      '</details>';
   }
   wrap.innerHTML = svg+
     '<div style="font-size:.7rem;color:var(--sub);display:flex;justify-content:space-between;margin-top:2px;"><span>— your weigh-ins</span><span>┄ expected pace</span></div>'+info;
